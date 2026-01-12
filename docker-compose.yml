@@ -1,0 +1,68 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: letwrk-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: letwrk_db
+      POSTGRES_USER: letwrk_user
+      POSTGRES_PASSWORD: letwrk_password
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-scripts:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U letwrk_user -d letwrk_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - letwrk-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: letwrk-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass letwrk_redis_password
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - letwrk-network
+
+  ai-service:
+    build:
+      context: ./ai-service
+      dockerfile: Dockerfile
+    container_name: letwrk-ai-service
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - AI_API_KEY=${AI_API_KEY:-}
+      - AI_MODEL_NAME=${AI_MODEL_NAME:-gpt-4}
+      - INTERNAL_SECRET=${INTERNAL_SECRET:-letwrk_internal_secret_change_in_production}
+    depends_on:
+      - redis
+    networks:
+      - letwrk-network
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  letwrk-network:
+    driver: bridge 
